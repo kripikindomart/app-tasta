@@ -12,10 +12,13 @@ export function serveBuiltWeb(dist) {
 
     const path = request.url.split('?', 1)[0];
     const isHome = path === '/' || path === '/index.html';
+    const isIllustration = path === '/tasta-documents.svg';
     const asset = /^\/assets\/([A-Za-z0-9_-]+\.(?:css|js))$/.exec(path)?.[1];
-    if (!isHome && !asset) return false;
+    if (!isHome && !isIllustration && !asset) return false;
 
-    const file = isHome ? join(dist, 'index.html') : join(dist, 'assets', asset);
+    const file = isHome ? join(dist, 'index.html')
+      : isIllustration ? join(dist, 'tasta-documents.svg')
+        : join(dist, 'assets', asset);
     let content;
     try {
       content = await readFile(file);
@@ -27,10 +30,12 @@ export function serveBuiltWeb(dist) {
       return true;
     }
 
+    const contentType = isHome ? 'text/html; charset=utf-8'
+      : isIllustration ? 'image/svg+xml' : contentTypes.get(extname(asset));
     response.writeHead(200, {
-      'Content-Type': isHome ? 'text/html; charset=utf-8' : contentTypes.get(extname(asset)),
+      'Content-Type': contentType,
       'Content-Length': content.byteLength,
-      'Cache-Control': isHome ? 'no-cache' : 'public, max-age=31536000, immutable',
+      'Cache-Control': asset ? 'public, max-age=31536000, immutable' : 'no-cache',
       'Content-Security-Policy': "default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',

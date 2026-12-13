@@ -56,10 +56,6 @@
 .status-tag.pending { background: #f8ecd1; color: #674812; }
 .status-tag.absent { background: #edf1ed; color: #465a51; }
 
-.workspace-profile { max-width: 520px; margin-top: 18px; }
-.workspace-actions { display: flex; align-items: center; gap: 15px; }
-.workspace-actions .text-action { padding-block: 10px; }
-.workspace-actions .text-action:focus-visible { outline: 2px solid #176658; outline-offset: 3px; }
 .record-dialog { width: min(94vw, 650px); max-height: 90vh; padding: 0; border: 1px solid #abc5b6; border-radius: 14px; background: var(--paper); color: var(--ink); box-shadow: 0 18px 50px #133a3150; }
 .record-dialog::backdrop { background: #102d29aa; }
 .record-editor-heading { position: sticky; z-index: 1; top: 0; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 14px 21px; border-bottom: 1px solid var(--line); background: #e7f0e7; }

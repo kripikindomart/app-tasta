@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'no
 import { createServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { promisify } from 'node:util';
+import { createPackageProfiles, profileFields } from './package-profile.js';
 import { createRecords, maxAttachmentBodySize } from './records.js';
 
 const deriveKey = promisify(scrypt);
@@ -108,13 +109,14 @@ function publicUser(row) {
   return { id, name, email, role, numberCode };
 }
 
-function sendDownload(response, { name, content }) {
+function sendDownload(response, { name, content }, contentType = 'application/octet-stream') {
   const encodedName = encodeURIComponent(name).replace(/[!'()*]/g, (character) => (
     `%${character.charCodeAt(0).toString(16).toUpperCase()}`
   ));
-  const fallback = `lampiran${name.slice(name.lastIndexOf('.'))}`;
+  const extension = /\.[a-z0-9]+$/i.exec(name)?.[0] ?? '';
+  const fallback = `lampiran${extension}`;
   response.writeHead(200, {
-    'Content-Type': 'application/octet-stream',
+    'Content-Type': contentType,
     'Content-Disposition': `attachment; filename="${fallback}"; filename*=UTF-8''${encodedName}`,
     'Content-Length': content.length,
     'X-Content-Type-Options': 'nosniff',
@@ -125,6 +127,7 @@ function sendDownload(response, { name, content }) {
 export function createApp({ databasePath = ':memory:', secureCookies = false, trustedOrigin, serveWeb } = {}) {
   const db = new DatabaseSync(databasePath);
   let records;
+  let packageProfiles;
   try {
     db.exec(`
       CREATE TABLE IF NOT EXISTS users (
@@ -144,6 +147,7 @@ export function createApp({ databasePath = ':memory:', secureCookies = false, tr
       CREATE INDEX IF NOT EXISTS sessions_by_expiry ON sessions(expires_at);
     `);
     records = createRecords(db, RequestError);
+    packageProfiles = createPackageProfiles(db, RequestError);
   } catch (error) {
     db.close();
     throw error;
@@ -248,6 +252,65 @@ export function createApp({ databasePath = ':memory:', secureCookies = false, tr
     return true;
   }
 
+  async function handlePackages(request, response, path, token) {
+    const { method } = request;
+    const isProfile = path === '/api/package-profile';
+    const source = /^\/api\/package-profile\/source\/(spk|kak)$/.exec(path)?.[1];
+    const isGenerate = path === '/api/packages/generate' && method === 'POST';
+
+    if (method === 'GET' && (isProfile || source)) {
+      const user = requireAccount(token);
+      requireDisplayedAccount(request, user, false);
+      if (source) {
+        sendDownload(response, packageProfiles.download(user, source));
+      } else {
+        sendJson(response, 200, packageProfiles.view(user));
+      }
+      return true;
+    }
+
+    const isSaveProfile = isProfile && method === 'PUT';
+    const isUpload = source && method === 'PUT';
+    const isDelete = source && method === 'DELETE';
+    if (!isSaveProfile && !isUpload && !isDelete && !isGenerate) return false;
+
+    requireSameOrigin(request, trustedOrigin, secureCookies);
+    const user = requireAccount(token);
+    requireDisplayedAccount(request, user);
+    if (isDelete) {
+      if (Number(request.headers['content-length']) > 0 || request.headers['transfer-encoding']) {
+        requireFields(await readJson(request));
+        requireAccount(token);
+      }
+      sendJson(response, 200, packageProfiles.remove(user, source));
+      return true;
+    }
+
+    const body = await readJson(request, isUpload ? maxAttachmentBodySize : maxBodySize);
+    const currentUser = requireAccount(token);
+    if (isSaveProfile) {
+      requireFields(body, ...profileFields);
+      sendJson(response, 200, packageProfiles.save(currentUser, body));
+    } else if (isUpload) {
+      requireFields(body, 'name', 'base64');
+      sendJson(response, 200, packageProfiles.upload(currentUser, source, body));
+    } else {
+      const { buildMonthlyPackage } = await import('./monthly-package.js');
+      const account = requireAccount(token);
+      const { profile, sources } = packageProfiles.inputs(account);
+      let archive;
+      try {
+        archive = await buildMonthlyPackage({ profile, sources, request: body, user: publicUser(account) });
+      } catch (error) {
+        if (error?.status === 400) throw new RequestError(400, error.message);
+        throw error;
+      }
+      requireAccount(token);
+      sendDownload(response, archive, 'application/zip');
+    }
+    return true;
+  }
+
   async function handle(request, response) {
     const path = request.url.split('?', 1)[0];
     if (path !== '/api' && !path.startsWith('/api/') && serveWeb && await serveWeb(request, response)) return;
@@ -256,6 +319,8 @@ export function createApp({ databasePath = ':memory:', secureCookies = false, tr
     const token = cookieValue(request);
     if ((path === '/api/records' || path.startsWith('/api/records/'))
       && await handleRecords(request, response, path, token)) return;
+    if ((path === '/api/package-profile' || path.startsWith('/api/package-profile/') || path === '/api/packages/generate')
+      && await handlePackages(request, response, path, token)) return;
 
     if (route === 'GET /api/me') {
       sendJson(response, 200, { user: publicUser(requireAccount(token)) });

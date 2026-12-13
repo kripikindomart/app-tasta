@@ -13,6 +13,7 @@ test('the built web server serves the app and only its declared static files', a
   const dist = join(folder, 'dist');
   await mkdir(join(dist, 'assets'), { recursive: true });
   await writeFile(join(dist, 'index.html'), '<title>Tasta</title>');
+  await writeFile(join(dist, 'tasta-documents.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
   await writeFile(join(dist, 'assets', 'index-fictitious.js'), 'export {};');
   await writeFile(join(dist, 'assets', 'workspace.sqlite'), 'fake database fixture');
   await writeFile(join(folder, 'fixture.txt'), 'outside the build');
@@ -34,6 +35,9 @@ test('the built web server serves the app and only its declared static files', a
   assert.match(asset.headers.get('content-type'), /javascript/);
   assert.match(asset.headers.get('cache-control'), /immutable/);
   assert.equal(await asset.text(), '');
+  const illustration = await fetch(url + '/tasta-documents.svg');
+  assert.equal(illustration.status, 200);
+  assert.equal(illustration.headers.get('content-type'), 'image/svg+xml');
   assert.equal((await fetch(`${url}/assets/workspace.sqlite`)).status, 404);
   assert.equal((await fetch(`${url}/fixture.txt`)).status, 404);
   assert.equal((await fetch(`${url}/`, { method: 'POST' })).status, 404);

@@ -1,19 +1,27 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Archive as ArchiveIcon, CalendarDays, ChevronRight, FileText, LogOut, Menu, Settings, UserRound, X } from 'lucide-react';
 import Archive from './Archive.jsx';
+import PackageGenerator from './PackageGenerator.jsx';
 import './styles.css';
+import './dashboard.css';
 
 const roles = {
   tenaga_ahli: 'Tenaga Ahli',
   asisten_ta: 'Asisten TA',
 };
 
+const workspaceModules = {
+  generator: { label: 'Paket Bulanan', icon: CalendarDays, description: 'Siapkan dokumen penggajian Word dan Excel untuk alur LS atau UP.' },
+  archive: { label: 'Arsip Dokumen', icon: ArchiveIcon, description: 'Cari dan kelola nomor, lampiran, dan status dokumen menurut bulan.' },
+  contract: { label: 'Data Kontrak', icon: FileText, description: 'Simpan data yang dipakai kembali dan kelola salinan pindai SPK serta KAK.' },
+  account: { label: 'Pengaturan Akun', icon: Settings, description: 'Kelola kode yang dipakai pada nomor dokumen terbitan sendiri.' },
+};
+
 const iconPaths = {
   brand: <><path d="M3 6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><path d="M8 12h8m-8 4h5" /></>,
   arrow: <><path d="M4 12h15m-6-6 6 6-6 6" /></>,
-  exit: <><path d="M14 5V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h9v-2m-5-7h12m-4-4 4 4-4 4" /></>,
   lock: <><rect x="5" y="10" width="14" height="11" rx="2" /><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 5v2" /></>,
-  person: <><circle cx="12" cy="8" r="4" /><path d="M4 21v-2a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v2" /></>,
 };
 
 function Icon({ name, size = 20 }) {
@@ -151,9 +159,22 @@ function Auth({ onAuthenticated }) {
 }
 
 function Workspace({ user, onUserChange, onSignedOut }) {
+  const [view, setView] = useState('generator');
+  const [archiveOpened, setArchiveOpened] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const heading = useRef(null);
+  const menuToggle = useRef(null);
   const [numberCode, setNumberCode] = useState(user.numberCode);
   const [pending, setPending] = useState('');
   const [feedback, setFeedback] = useState(null);
+  const activeModule = workspaceModules[view];
+
+  function navigate(nextView) {
+    if (nextView === 'archive') setArchiveOpened(true);
+    setView(nextView);
+    setMenuOpen(false);
+    window.requestAnimationFrame(() => heading.current?.focus());
+  }
 
   const recoverSession = useCallback((error) => {
     if (error.status === 401) {
@@ -207,45 +228,78 @@ function Workspace({ user, onUserChange, onSignedOut }) {
   }
 
   return (
-    <div className="workspace">
-      <header className="workspace-header">
-        <div className="workspace-bar"><Brand />
-          <div className="workspace-actions">
-            <a className="text-action" href="#profile-title">Profil saya</a>
+    <div className="dashboard">
+      <a className="dashboard-skip" href="#workspace-title">Lewati ke isi</a>
+      <aside className="dashboard-sidebar" onKeyDown={(event) => {
+        if (event.key === 'Escape' && menuOpen) {
+          setMenuOpen(false);
+          menuToggle.current?.focus();
+        }
+      }}>
+        <div className="dashboard-logo">
+          <Brand />
+          <button type="button" className="dashboard-menu-toggle" ref={menuToggle} aria-controls="workspace-modules" aria-expanded={menuOpen} onClick={() => setMenuOpen((value) => !value)}>
+            {menuOpen ? <X size={18} aria-hidden="true" /> : <Menu size={18} aria-hidden="true" />}
+            {menuOpen ? 'Tutup menu' : 'Menu'}
+          </button>
+        </div>
+        <nav id="workspace-modules" className={`dashboard-navigation${menuOpen ? ' menu-open' : ''}`} aria-label="Modul ruang kerja">
+          <ul>
+            {Object.entries(workspaceModules).map(([key, module]) => (
+              <li key={key}>
+                <button type="button" aria-current={view === key ? 'page' : undefined} onClick={() => navigate(key)}>
+                  <module.icon size={19} strokeWidth={1.8} aria-hidden="true" />
+                  <span>{module.label}</span>
+                  {view === key && <ChevronRight size={15} aria-hidden="true" />}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      </aside>
+      <div className="dashboard-body">
+        <header className="dashboard-header">
+          <div className="dashboard-topbar">
+            <div className="dashboard-identity">
+              <span className="dashboard-user-mark"><UserRound size={18} aria-hidden="true" /></span>
+              <div><strong>{user.name}</strong><small>{roles[user.role]}</small></div>
+            </div>
             <button type="button" className="button button-outline logout" disabled={Boolean(pending)} onClick={logout}>
-              <Icon name="exit" size={17} /> {pending === 'logout' ? 'Sedang keluar…' : 'Keluar'}
+              <LogOut size={17} aria-hidden="true" /> {pending === 'logout' ? 'Sedang keluar…' : 'Keluar'}
             </button>
           </div>
-        </div>
-      </header>
-      <main className="workspace-main">
-        <div className="workspace-intro">
-          <h1>Ruang kerja</h1>
-          <p>Kelola arsip penggajian dan kode nomor dokumen untuk akun Anda.</p>
-        </div>
-        <Archive accountId={user.id} onSessionError={recoverSession} />
-        <div className="workspace-profile">
-          <section className="sheet profile-sheet" aria-labelledby="profile-title">
-            <header className="sheet-header"><Icon name="person" /><h2 id="profile-title" tabIndex={-1}>Profil saya</h2></header>
-            <dl className="profile-details">
-              <div><dt>Nama</dt><dd>{user.name}</dd></div>
-              <div><dt>Email</dt><dd>{user.email}</dd></div>
-              <div><dt>Peran</dt><dd>{roles[user.role]}</dd></div>
-            </dl>
-            <form className="field-stack profile-form" onSubmit={saveCode}>
-              <label className="field">Kode nomor dokumen
-                <input className="code-input" name="numberCode" value={numberCode} onChange={(event) => { setNumberCode(event.target.value); setFeedback(null); }} aria-describedby="code-hint" autoCapitalize="characters" autoComplete="off" spellCheck={false} required />
-              </label>
-              <p className="field-hint" id="code-hint">Kode ini tersimpan di akun Anda. Kode awalnya <code>TOP</code>.</p>
-              {feedback && <p className={`feedback ${feedback.type}`} role={feedback.type === 'error' ? 'alert' : 'status'}>{feedback.message}</p>}
-              <button className="button button-primary save" type="submit" disabled={Boolean(pending) || !numberCode.trim() || numberCode.trim() === user.numberCode}>
-                {pending === 'save' ? 'Menyimpan…' : 'Simpan kode'}
-              </button>
-            </form>
-          </section>
-        </div>
-        <p className="workspace-foot"><Icon name="lock" size={16} /> Setiap akun memiliki ruang kerja sendiri.</p>
-      </main>
+        </header>
+        <main className="dashboard-content">
+          <div className="dashboard-intro">
+            <h1 id="workspace-title" tabIndex={-1} ref={heading}>{activeModule.label}</h1>
+            <p>{activeModule.description}</p>
+          </div>
+          {feedback && (view === 'account' || feedback.type === 'error') && (
+            <p className={`feedback dashboard-feedback ${feedback.type}`} role={feedback.type === 'error' ? 'alert' : 'status'}>{feedback.message}</p>
+          )}
+          <div hidden={view !== 'generator' && view !== 'contract'}><PackageGenerator accountId={user.id} numberCode={user.numberCode} onSessionError={recoverSession} view={view} onOpenContract={() => navigate('contract')} /></div>
+          {archiveOpened && <div hidden={view !== 'archive'}><Archive accountId={user.id} onSessionError={recoverSession} /></div>}
+          {view === 'account' && <div className="dashboard-account">
+            <section className="sheet profile-sheet" aria-labelledby="profile-title">
+              <header className="sheet-header"><UserRound size={18} aria-hidden="true" /><h2 id="profile-title">Profil saya</h2></header>
+              <dl className="profile-details">
+                <div><dt>Nama</dt><dd>{user.name}</dd></div>
+                <div><dt>Email</dt><dd>{user.email}</dd></div>
+                <div><dt>Peran</dt><dd>{roles[user.role]}</dd></div>
+              </dl>
+              <form className="field-stack profile-form" onSubmit={saveCode}>
+                <label className="field">Kode nomor dokumen
+                  <input className="code-input" name="numberCode" value={numberCode} onChange={(event) => { setNumberCode(event.target.value); setFeedback(null); }} aria-describedby="code-hint" autoCapitalize="characters" autoComplete="off" spellCheck={false} required />
+                </label>
+                <p className="field-hint" id="code-hint">Tasta memakai kode ini saat menyusun nomor seri P1 dan BM. Kode awalnya <code>TOP</code>.</p>
+                <button className="button button-primary save" type="submit" disabled={Boolean(pending) || !numberCode.trim() || numberCode.trim() === user.numberCode}>
+                  {pending === 'save' ? 'Menyimpan…' : 'Simpan kode'}
+                </button>
+              </form>
+            </section>
+          </div>}
+        </main>
+      </div>
     </div>
   );
 }

@@ -26,7 +26,7 @@ function isPeriod(value) {
   return typeof value === 'string' && /^(?!0000)\d{4}-(?:0[1-9]|1[0-2])$/.test(value);
 }
 
-function isValidDate(value) {
+export function isValidDate(value) {
   if (value === '') return true;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !isPeriod(value.slice(0, 7))) return false;
   const date = new Date(`${value}T00:00:00.000Z`);
@@ -47,6 +47,26 @@ function recordValues(record) {
     record.period, record.type, record.number, record.issuer, record.documentDate,
     record.notes, JSON.stringify(record.references), record.status,
   ];
+}
+
+export function validateAttachment({ name, base64 }, RequestError, allowedTypes) {
+  const extension = typeof name === 'string' && /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase();
+  const signature = fileHeaders.get(extension);
+  if (!signature || (allowedTypes && !allowedTypes.has(extension))
+    || name.length > 255 || !name.isWellFormed() || /[\x00-\x1f\x7f\\/]/.test(name)) {
+    throw new RequestError(400, 'Nama atau jenis file lampiran tidak didukung.');
+  }
+  if (typeof base64 !== 'string' || base64.length > maxBase64Size) {
+    throw new RequestError(400, 'Ukuran lampiran melebihi 8 MiB atau isi file tidak valid.');
+  }
+  const content = Buffer.from(base64, 'base64');
+  if (content.length > maxAttachmentSize || content.toString('base64') !== base64) {
+    throw new RequestError(400, 'Ukuran lampiran melebihi 8 MiB atau isi file tidak valid.');
+  }
+  if (!content.subarray(0, signature.length).equals(signature)) {
+    throw new RequestError(400, 'Isi lampiran tidak sesuai dengan jenis file.');
+  }
+  return { name, content };
 }
 
 export function createRecords(db, RequestError) {
@@ -164,23 +184,9 @@ export function createRecords(db, RequestError) {
       return attachment;
     },
 
-    saveAttachment(userId, id, { name, base64 }) {
+    saveAttachment(userId, id, body) {
       getRecord(userId, id);
-      const extension = typeof name === 'string' && /\.([a-z0-9]+)$/i.exec(name)?.[1];
-      const signature = extension && fileHeaders.get(extension.toLowerCase());
-      if (!signature || name.length > 255 || !name.isWellFormed() || /[\x00-\x1f\x7f\\/]/.test(name)) {
-        throw new RequestError(400, 'Nama atau jenis file lampiran tidak didukung.');
-      }
-      if (typeof base64 !== 'string' || base64.length > maxBase64Size) {
-        throw new RequestError(400, 'Ukuran lampiran melebihi 8 MiB atau isi file tidak valid.');
-      }
-      const content = Buffer.from(base64, 'base64');
-      if (content.length > maxAttachmentSize || content.toString('base64') !== base64) {
-        throw new RequestError(400, 'Ukuran lampiran melebihi 8 MiB atau isi file tidak valid.');
-      }
-      if (!content.subarray(0, signature.length).equals(signature)) {
-        throw new RequestError(400, 'Isi lampiran tidak sesuai dengan jenis file.');
-      }
+      const { name, content } = validateAttachment(body, RequestError);
       upsertAttachment.run(userId, id, name, content);
       return getRecord(userId, id);
     },

@@ -1,0 +1,6 @@
+/Bulan 7/
+/data/
+/dist/
+/node_modules/
+/.env*
+*.log

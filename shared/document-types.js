@@ -1,0 +1,18 @@
+export const DOCUMENT_TYPES = [
+  { id: 'spk', label: 'Surat Perintah Kerja', group: 'Kontrak', description: 'Dasar pekerjaan yang dapat dirujuk oleh beberapa periode.' },
+  { id: 'spmk', label: 'Surat Perintah Mulai Kerja', group: 'Kontrak', description: 'Mencatat perintah mulai pekerjaan.' },
+  { id: 'resume_kontrak', label: 'Resume Kontrak', group: 'Kontrak', description: 'Ringkasan informasi kontrak untuk pemberkasan.' },
+  { id: 'absensi', label: 'Absensi', group: 'Pelaksanaan', description: 'Daftar kehadiran yang mendukung periode pekerjaan.' },
+  { id: 'surat_penyerahan', label: 'Surat Penyerahan dan Permohonan Pemeriksaan', group: 'Pelaksanaan', description: 'Mengantar hasil pekerjaan dan meminta pemeriksaan.' },
+  { id: 'bapem', label: 'Berita Acara Pemeriksaan Hasil Pekerjaan', group: 'Pelaksanaan', description: 'Mencatat hasil pemeriksaan pekerjaan.' },
+  { id: 'bast', label: 'Berita Acara Serah Terima', group: 'Pelaksanaan', description: 'Mencatat serah terima hasil pekerjaan.' },
+  { id: 'ba_penyerahan', label: 'Berita Acara Penyerahan PPK–KPA', group: 'Pelaksanaan', description: 'Mencatat penyerahan hasil dari PPK kepada KPA.' },
+  { id: 'nd_laporan', label: 'Nota Dinas Laporan Serah Terima', group: 'Pelaksanaan', description: 'Nota dinas yang melaporkan serah terima hasil pekerjaan.' },
+  { id: 'bap', label: 'Berita Acara Pembayaran', group: 'Pembayaran', description: 'Mencatat dasar pembayaran dan dapat merujuk SPK serta BAST.' },
+  { id: 'sptjm', label: 'Surat Pernyataan Tanggung Jawab Mutlak', group: 'Pembayaran', description: 'Pernyataan tanggung jawab dalam paket berkas.' },
+  { id: 'kwitansi', label: 'Kwitansi', group: 'Pembayaran', description: 'Bukti penerimaan pembayaran.' },
+  { id: 'invoice', label: 'Invoice', group: 'Pembayaran', description: 'Dokumen tagihan.' },
+  { id: 'nd_verifikasi', label: 'Nota Dinas Permohonan Verifikasi', group: 'Verifikasi', description: 'Mengantar berkas untuk pemeriksaan kelengkapan.' },
+  { id: 'lembar_pengujian', label: 'Lembar Pengujian', group: 'Verifikasi', description: 'Daftar pemeriksaan berkas untuk jalur pembayaran yang dipakai.' },
+  { id: 'lainnya', label: 'Dokumen lainnya', group: 'Lainnya', description: 'Gunakan saat jenisnya sudah diketahui tetapi belum tersedia di katalog.' },
+];

@@ -1,0 +1,29 @@
+{
+  "name": "app-tasta",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "vite",
+    "dev:api": "node --watch server/index.js",
+    "build": "vite build",
+    "start": "node server/index.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "docx": "^9.16.2",
+    "fast-xml-parser": "^5.12.1",
+    "fflate": "^0.8.4",
+    "fontkit": "^3.0.0",
+    "lucide-react": "^1.91.0",
+    "pdfkit": "^0.21.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "vite": "^7.3.0"
+  }
+}

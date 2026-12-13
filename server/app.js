@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'no
 import { createServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { promisify } from 'node:util';
+import { createRecords, maxAttachmentBodySize } from './records.js';
 
 const deriveKey = promisify(scrypt);
 const roles = new Set(['tenaga_ahli', 'asisten_ta']);
@@ -31,11 +32,11 @@ function requireSameOrigin(request, trustedOrigin, secureCookies) {
   }
 }
 
-async function readJson(request) {
+async function readJson(request, limit = maxBodySize) {
   if (request.headers['content-type']?.split(';', 1)[0].trim().toLowerCase() !== 'application/json') {
     throw new RequestError(400, 'Gunakan format JSON.');
   }
-  if (Number(request.headers['content-length']) > maxBodySize) {
+  if (Number(request.headers['content-length']) > limit) {
     throw new RequestError(400, 'Ukuran permintaan terlalu besar.');
   }
 
@@ -43,7 +44,7 @@ async function readJson(request) {
   let size = 0;
   for await (const chunk of request.iterator({ destroyOnReturn: false })) {
     size += chunk.length;
-    if (size > maxBodySize) {
+    if (size > limit) {
       throw new RequestError(400, 'Ukuran permintaan terlalu besar.');
     }
     chunks.push(chunk);
@@ -107,8 +108,23 @@ function publicUser(row) {
   return { id, name, email, role, numberCode };
 }
 
-export function createApp({ databasePath = ':memory:', secureCookies = false, trustedOrigin } = {}) {
+function sendDownload(response, { name, content }) {
+  const encodedName = encodeURIComponent(name).replace(/[!'()*]/g, (character) => (
+    `%${character.charCodeAt(0).toString(16).toUpperCase()}`
+  ));
+  const fallback = `lampiran${name.slice(name.lastIndexOf('.'))}`;
+  response.writeHead(200, {
+    'Content-Type': 'application/octet-stream',
+    'Content-Disposition': `attachment; filename="${fallback}"; filename*=UTF-8''${encodedName}`,
+    'Content-Length': content.length,
+    'X-Content-Type-Options': 'nosniff',
+  });
+  response.end(content);
+}
+
+export function createApp({ databasePath = ':memory:', secureCookies = false, trustedOrigin, serveWeb } = {}) {
   const db = new DatabaseSync(databasePath);
+  let records;
   try {
     db.exec(`
       CREATE TABLE IF NOT EXISTS users (
@@ -127,6 +143,7 @@ export function createApp({ databasePath = ':memory:', secureCookies = false, tr
       ) STRICT;
       CREATE INDEX IF NOT EXISTS sessions_by_expiry ON sessions(expires_at);
     `);
+    records = createRecords(db, RequestError);
   } catch (error) {
     db.close();
     throw error;
@@ -167,9 +184,78 @@ export function createApp({ databasePath = ':memory:', secureCookies = false, tr
     return account;
   }
 
+  function requireDisplayedAccount(request, account, required = true) {
+    const displayedAccount = request.headers['x-tasta-account'];
+    if ((required || displayedAccount !== undefined) && displayedAccount !== account.id) {
+      throw new RequestError(409, 'Akun aktif berubah. Periksa kembali sebelum melanjutkan.');
+    }
+  }
+
+  async function handleRecords(request, response, path, token) {
+    const { method } = request;
+    if (path === '/api/records' && method === 'GET') {
+      const user = requireAccount(token);
+      requireDisplayedAccount(request, user, false);
+      const params = new URLSearchParams(request.url.slice(path.length));
+      sendJson(response, 200, { records: records.list(user.id, params.get('period'), params.get('q') ?? '') });
+      return true;
+    }
+
+    const detail = /^\/api\/records\/([^/]+)(\/attachment)?$/.exec(path);
+    const id = detail?.[1];
+    const isAttachment = Boolean(detail?.[2]);
+    if (isAttachment && method === 'GET') {
+      const user = requireAccount(token);
+      requireDisplayedAccount(request, user, false);
+      sendDownload(response, records.getAttachment(user.id, id));
+      return true;
+    }
+
+    const isCreate = path === '/api/records' && method === 'POST';
+    const isUpdate = id && !isAttachment && method === 'PATCH';
+    const isUpload = isAttachment && method === 'PUT';
+    const isDelete = id && method === 'DELETE';
+    if (!isCreate && !isUpdate && !isUpload && !isDelete) return false;
+
+    requireSameOrigin(request, trustedOrigin, secureCookies);
+    const user = requireAccount(token);
+    requireDisplayedAccount(request, user);
+
+    if (isDelete) {
+      if (Number(request.headers['content-length']) > 0 || request.headers['transfer-encoding']) {
+        requireFields(await readJson(request));
+        requireAccount(token);
+      }
+      if (isAttachment) {
+        sendJson(response, 200, { record: records.removeAttachment(user.id, id) });
+      } else {
+        records.remove(user.id, id);
+        response.writeHead(204).end();
+      }
+      return true;
+    }
+
+    const body = await readJson(request, isUpload ? maxAttachmentBodySize : maxBodySize);
+    requireAccount(token);
+    if (isUpload) {
+      requireFields(body, 'name', 'base64');
+      sendJson(response, 200, { record: records.saveAttachment(user.id, id, body) });
+    } else if (isCreate) {
+      sendJson(response, 201, { record: records.create(user.id, body) });
+    } else {
+      sendJson(response, 200, { record: records.update(user.id, id, body) });
+    }
+    return true;
+  }
+
   async function handle(request, response) {
-    const route = `${request.method} ${request.url.split('?', 1)[0]}`;
+    const path = request.url.split('?', 1)[0];
+    if (path !== '/api' && !path.startsWith('/api/') && serveWeb && await serveWeb(request, response)) return;
+
+    const route = `${request.method} ${path}`;
     const token = cookieValue(request);
+    if ((path === '/api/records' || path.startsWith('/api/records/'))
+      && await handleRecords(request, response, path, token)) return;
 
     if (route === 'GET /api/me') {
       sendJson(response, 200, { user: publicUser(requireAccount(token)) });
@@ -229,10 +315,7 @@ export function createApp({ databasePath = ':memory:', secureCookies = false, tr
     } else {
       requireFields(body, 'numberCode');
     }
-    // Compare the displayed account to the current session before changing either.
-    if (request.headers['x-tasta-account'] !== user.id) {
-      throw new RequestError(409, 'Akun aktif berubah. Periksa kembali sebelum melanjutkan.');
-    }
+    requireDisplayedAccount(request, user);
     if (route === 'POST /api/logout') {
       deleteSession.run(sessionDigest(token));
       setSessionCookie(response, '', 0, secureCookies);

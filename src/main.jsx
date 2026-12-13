@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import Archive from './Archive.jsx';
 import './styles.css';
 
 const roles = {
@@ -154,18 +155,21 @@ function Workspace({ user, onUserChange, onSignedOut }) {
   const [pending, setPending] = useState('');
   const [feedback, setFeedback] = useState(null);
 
-  async function handleWorkspaceError(error) {
+  const recoverSession = useCallback((error) => {
     if (error.status === 401) {
-      onSignedOut();
-      return;
+      onUserChange(null);
+      return true;
     }
     if (error.status === 409) {
-      try {
-        onUserChange(await apiRequest('/api/me'));
-      } catch {
-        onSignedOut();
-      }
+      apiRequest('/api/me').then(onUserChange, () => onUserChange(null));
+      return true;
     }
+    return false;
+  }, [onUserChange]);
+
+  function handleWorkspaceError(error) {
+    const recovered = recoverSession(error);
+    if (recovered && error.status === 401) return;
     setFeedback({ type: 'error', message: error.message });
   }
 
@@ -182,7 +186,7 @@ function Workspace({ user, onUserChange, onSignedOut }) {
       onUserChange(updatedUser);
       setFeedback({ type: 'success', message: 'Kode berhasil disimpan.' });
     } catch (error) {
-      await handleWorkspaceError(error);
+      handleWorkspaceError(error);
     } finally {
       setPending('');
     }
@@ -196,7 +200,7 @@ function Workspace({ user, onUserChange, onSignedOut }) {
       await apiRequest('/api/logout', { method: 'POST', data: {}, accountId: user.id });
       onSignedOut();
     } catch (error) {
-      await handleWorkspaceError(error);
+      handleWorkspaceError(error);
     } finally {
       setPending('');
     }
@@ -206,28 +210,23 @@ function Workspace({ user, onUserChange, onSignedOut }) {
     <div className="workspace">
       <header className="workspace-header">
         <div className="workspace-bar"><Brand />
-          <button type="button" className="button button-outline logout" disabled={Boolean(pending)} onClick={logout}>
-            <Icon name="exit" size={17} /> {pending === 'logout' ? 'Sedang keluar…' : 'Keluar'}
-          </button>
+          <div className="workspace-actions">
+            <a className="text-action" href="#profile-title">Profil saya</a>
+            <button type="button" className="button button-outline logout" disabled={Boolean(pending)} onClick={logout}>
+              <Icon name="exit" size={17} /> {pending === 'logout' ? 'Sedang keluar…' : 'Keluar'}
+            </button>
+          </div>
         </div>
       </header>
       <main className="workspace-main">
         <div className="workspace-intro">
           <h1>Ruang kerja</h1>
-          <p>Kelola profil dan kode nomor dokumen untuk akun Anda.</p>
+          <p>Kelola arsip penggajian dan kode nomor dokumen untuk akun Anda.</p>
         </div>
-        <div className="workspace-grid">
-          <section className="sheet archive-sheet" aria-labelledby="archive-title">
-            <header className="sheet-header"><Icon name="brand" /><h2 id="archive-title">Arsip penggajian</h2></header>
-            <div className="archive-empty">
-              <div className="empty-mark"><Icon name="brand" size={31} /></div>
-              <h3>Belum ada dokumen</h3>
-              <p>Saat ini Anda dapat menyiapkan kode nomor dokumen di profil.</p>
-            </div>
-          </section>
-
+        <Archive accountId={user.id} onSessionError={recoverSession} />
+        <div className="workspace-profile">
           <section className="sheet profile-sheet" aria-labelledby="profile-title">
-            <header className="sheet-header"><Icon name="person" /><h2 id="profile-title">Profil saya</h2></header>
+            <header className="sheet-header"><Icon name="person" /><h2 id="profile-title" tabIndex={-1}>Profil saya</h2></header>
             <dl className="profile-details">
               <div><dt>Nama</dt><dd>{user.name}</dd></div>
               <div><dt>Email</dt><dd>{user.email}</dd></div>
@@ -255,10 +254,16 @@ function App() {
   const [user, setUser] = useState(null);
   const [sessionStatus, setSessionStatus] = useState('loading');
   const [attempt, setAttempt] = useState(0);
+  const sessionCheck = useRef(null);
+  const sessionEvents = useRef(null);
 
   useEffect(() => {
-    const controller = new AbortController();
+    const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('tasta-session') : null;
+    sessionEvents.current = channel;
     async function loadSession() {
+      sessionCheck.current?.abort();
+      const controller = new AbortController();
+      sessionCheck.current = controller;
       try {
         const currentUser = await apiRequest('/api/me', { signal: controller.signal });
         if (controller.signal.aborted) return;
@@ -266,12 +271,27 @@ function App() {
         setSessionStatus('ready');
       } catch (error) {
         if (controller.signal.aborted) return;
+        setUser(null);
         setSessionStatus(error.status === 401 ? 'ready' : 'error');
       }
     }
+    channel?.addEventListener('message', loadSession);
+    window.addEventListener('focus', loadSession);
     loadSession();
-    return () => controller.abort();
+    return () => {
+      sessionCheck.current?.abort();
+      window.removeEventListener('focus', loadSession);
+      channel?.close();
+      sessionEvents.current = null;
+    };
   }, [attempt]);
+
+  function changeSession(currentUser) {
+    sessionCheck.current?.abort();
+    setUser(currentUser);
+    setSessionStatus('ready');
+    sessionEvents.current?.postMessage('changed');
+  }
 
   if (sessionStatus !== 'ready') {
     return (
@@ -287,7 +307,7 @@ function App() {
     );
   }
 
-  return user ? <Workspace key={user.id} user={user} onUserChange={setUser} onSignedOut={() => setUser(null)} /> : <Auth onAuthenticated={setUser} />;
+  return user ? <Workspace key={user.id} user={user} onUserChange={setUser} onSignedOut={() => changeSession(null)} /> : <Auth onAuthenticated={changeSession} />;
 }
 
 createRoot(document.getElementById('root')).render(<App />);

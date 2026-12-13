@@ -11,6 +11,7 @@ test('same-origin registration and session work through the Vite proxy', async (
   await once(api, 'listening');
 
   const web = await createServer({
+    optimizeDeps: { noDiscovery: true },
     server: { port: 0, proxy: { '/api': { target: `http://127.0.0.1:${api.address().port}` } } },
   });
   t.after(() => web.close());

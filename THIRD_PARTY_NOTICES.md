@@ -1,5 +1,9 @@
 # Pemberitahuan aset eksternal
 
+## Font PDF
+
+Tasta menyertakan Noto Sans Regular, Bold, dan Italic untuk mempertahankan karakter pada dokumen PDF. Font berasal dari [proyek Noto Fonts](https://github.com/notofonts/noto-fonts/tree/main/hinted/ttf/NotoSans) dan didistribusikan dengan [SIL Open Font License 1.1](server/fonts/OFL.txt).
+
 ## Ilustrasi Documents
 
 **Documents** oleh Katerina Limpitsouni, dari [unDraw](https://undraw.co/illustration/documents_9rcz) dengan [lisensi unDraw](https://undraw.co/license). File diambil melalui [salinan SVG](https://svg.pios.in/undraw/Documents_documents_9rcz.svg). Aksen diselaraskan dengan palet Tasta.

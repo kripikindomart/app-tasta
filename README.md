@@ -15,10 +15,13 @@ Daftarkan akun dengan peran tenaga ahli atau asisten tenaga ahli. Kode awal `TOP
 
 ## Pemberkasan bulanan
 
-1. Di **Data Kontrak**, simpan data pekerjaan dan masa kontrak. Unggah scan SPK dan KAK sekali sebagai PDF, PNG, atau JPEG.
-2. Di **Paket Bulanan**, pilih LS atau UP, bulan laporan, dan rentang layanan. Isi nomor resmi sekali untuk seluruh paket. Untuk Surat Penyerahan dan Kwitansi, masukkan urutan angka agar Tasta merangkai nomor dari kode pribadi dan tanggal surat.
-3. Unduh ZIP berisi Jadwal Word, draf surat dan berita acara, workbook Excel dengan checklist jalur yang dipilih, serta scan yang sudah diunggah.
-4. Buka **Periksa-sebelum-diajukan.txt** untuk mencari isian yang belum lengkap. Draf mengikuti struktur contoh. Cocokkan hasil dengan format resmi instansi sebelum diajukan.
+1. Setelah daftar, isi **Data Kontrak** dengan profil pribadi, masa kontrak, dan data Resume. Isian ini dipakai ulang pada dokumen sesuai perannya. Unggah SPK dan KAK untuk disertakan di setiap paket.
+2. Di **Paket Bulanan**, pilih LS atau UP, bulan laporan, rentang layanan, dan ukuran kertas. Isi nomor resmi sekali untuk seluruh paket. Surat Penyerahan dan Kwitansi dapat memakai nomor urut, pola template, kode pribadi, dan tanggal surat.
+3. Tambahkan lampiran yang berlaku untuk bulan tersebut, seperti laporan bulanan, SPBy atau SPP-LS. Lihat tabel untuk menemukan isian yang kosong, nomor yang perlu dicocokkan, dan lampiran yang tersedia.
+4. Buka preview PDF untuk tiap dokumen aktif dan tandai sudah diperiksa. Unduh dokumen satu per satu dalam Word atau PDF, atau unduh ZIP lengkap dengan lembar Excel dan lampiran yang tersimpan.
+5. Di **Template Berkas**, simpan pilihan dokumen, judul, paragraf pembuka, ukuran kertas per dokumen, dan seri nomor sendiri untuk LS atau UP. Gunakan **Simulasi TOP** untuk mencoba pola Juli dengan data fiktif.
+
+[Panduan review format](docs/review-format-paket.md) menjelaskan batas pemeriksaan nomor, perbedaan berkas LS dan UP, serta temuan dari contoh Juli. Cocokkan draf dengan rujukan resmi sebelum diajukan.
 
 ### Arsip Dokumen
 

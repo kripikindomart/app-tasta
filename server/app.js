@@ -2,7 +2,8 @@ import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'no
 import { createServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { promisify } from 'node:util';
-import { createPackageProfiles, profileFields } from './package-profile.js';
+import { createPackageProfiles, isPackageSource } from './package-profile.js';
+import { createPackageReview } from './package-review.js';
 import { createRecords, maxAttachmentBodySize } from './records.js';
 
 const deriveKey = promisify(scrypt);
@@ -109,7 +110,7 @@ function publicUser(row) {
   return { id, name, email, role, numberCode };
 }
 
-function sendDownload(response, { name, content }, contentType = 'application/octet-stream') {
+function sendDownload(response, { name, content }, contentType = 'application/octet-stream', disposition = 'attachment') {
   const encodedName = encodeURIComponent(name).replace(/[!'()*]/g, (character) => (
     `%${character.charCodeAt(0).toString(16).toUpperCase()}`
   ));
@@ -117,7 +118,7 @@ function sendDownload(response, { name, content }, contentType = 'application/oc
   const fallback = `lampiran${extension}`;
   response.writeHead(200, {
     'Content-Type': contentType,
-    'Content-Disposition': `attachment; filename="${fallback}"; filename*=UTF-8''${encodedName}`,
+    'Content-Disposition': `${disposition}; filename="${fallback}"; filename*=UTF-8''${encodedName}`,
     'Content-Length': content.length,
     'X-Content-Type-Options': 'nosniff',
   });
@@ -128,6 +129,7 @@ export function createApp({ databasePath = ':memory:', secureCookies = false, tr
   const db = new DatabaseSync(databasePath);
   let records;
   let packageProfiles;
+  let packageReview;
   try {
     db.exec(`
       CREATE TABLE IF NOT EXISTS users (
@@ -148,6 +150,7 @@ export function createApp({ databasePath = ':memory:', secureCookies = false, tr
     `);
     records = createRecords(db, RequestError);
     packageProfiles = createPackageProfiles(db, RequestError);
+    packageReview = createPackageReview(db, RequestError);
   } catch (error) {
     db.close();
     throw error;
@@ -255,24 +258,34 @@ export function createApp({ databasePath = ':memory:', secureCookies = false, tr
   async function handlePackages(request, response, path, token) {
     const { method } = request;
     const isProfile = path === '/api/package-profile';
-    const source = /^\/api\/package-profile\/source\/(spk|kak)$/.exec(path)?.[1];
+    const sourceKey = /^\/api\/package-profile\/source\/([a-z_]+)$/.exec(path)?.[1];
+    const source = isPackageSource(sourceKey) ? sourceKey : '';
+    const isTemplates = path === '/api/package-templates';
+    const params = new URLSearchParams(request.url.slice(path.length));
+    const flow = params.get('flow');
+    const month = params.get('month');
     const isGenerate = path === '/api/packages/generate' && method === 'POST';
+    const isReview = path === '/api/packages/review' && method === 'POST';
+    const document = method === 'POST' ? /^\/api\/packages\/documents\/([a-z_]+)\/(pdf|docx)$/.exec(path) : null;
 
-    if (method === 'GET' && (isProfile || source)) {
+    if (method === 'GET' && (isProfile || source || isTemplates)) {
       const user = requireAccount(token);
       requireDisplayedAccount(request, user, false);
-      if (source) {
-        sendDownload(response, packageProfiles.download(user, source));
+      if (isTemplates) {
+        sendJson(response, 200, { templates: packageReview.list(user.id, flow) });
+      } else if (source) {
+        sendDownload(response, packageProfiles.download(user, source, month));
       } else {
-        sendJson(response, 200, packageProfiles.view(user));
+        sendJson(response, 200, packageProfiles.view(user, month));
       }
       return true;
     }
 
     const isSaveProfile = isProfile && method === 'PUT';
+    const isSaveTemplates = isTemplates && method === 'PUT';
     const isUpload = source && method === 'PUT';
     const isDelete = source && method === 'DELETE';
-    if (!isSaveProfile && !isUpload && !isDelete && !isGenerate) return false;
+    if (!isSaveProfile && !isSaveTemplates && !isUpload && !isDelete && !isGenerate && !isReview && !document) return false;
 
     requireSameOrigin(request, trustedOrigin, secureCookies);
     const user = requireAccount(token);
@@ -282,31 +295,65 @@ export function createApp({ databasePath = ':memory:', secureCookies = false, tr
         requireFields(await readJson(request));
         requireAccount(token);
       }
-      sendJson(response, 200, packageProfiles.remove(user, source));
+      sendJson(response, 200, packageProfiles.remove(user, source, month));
       return true;
     }
 
     const body = await readJson(request, isUpload ? maxAttachmentBodySize : maxBodySize);
     const currentUser = requireAccount(token);
     if (isSaveProfile) {
-      requireFields(body, ...profileFields);
-      sendJson(response, 200, packageProfiles.save(currentUser, body));
+      sendJson(response, 200, packageProfiles.save(currentUser, body, month));
     } else if (isUpload) {
       requireFields(body, 'name', 'base64');
-      sendJson(response, 200, packageProfiles.upload(currentUser, source, body));
+      sendJson(response, 200, packageProfiles.upload(currentUser, source, body, month));
+    } else if (isSaveTemplates) {
+      requireFields(body, 'templates');
+      sendJson(response, 200, { templates: packageReview.save(currentUser.id, flow, body.templates) });
     } else {
-      const { buildMonthlyPackage } = await import('./monthly-package.js');
+      const { buildMonthlyPackage, buildPackageContext, buildPackageDocument } = await import('./monthly-package.js');
       const account = requireAccount(token);
-      const { profile, sources } = packageProfiles.inputs(account);
-      let archive;
+      const demo = body.demo === true;
+      const templates = packageReview.list(account.id, body.flow, demo);
+      packageReview.validateReviewSelection(body, templates);
+      const { profile, sources } = isReview && !demo
+        ? packageProfiles.view(account, body.month)
+        : packageProfiles.inputs(account, body.month, demo);
+      const inputs = { profile, sources, request: body, user: publicUser(account), templates };
       try {
-        archive = await buildMonthlyPackage({ profile, sources, request: body, user: publicUser(account) });
+        if (document) {
+          const [, key, format] = document;
+          if (!templates.some((template) => template.key === key && template.enabled)) {
+            throw new RequestError(404, 'Draf dokumen tidak tersedia.');
+          }
+          const artifact = await buildPackageDocument({ ...inputs, key, format });
+          requireAccount(token);
+          const pdf = format === 'pdf';
+          if (pdf) {
+            const snapshot = packageReview.previewSnapshot(inputs.user, sessionDigest(token), body, profile, templates, sources);
+            response.setHeader('X-Tasta-Preview', packageReview.issueReceipt(snapshot, key));
+          }
+          sendDownload(response, artifact, pdf
+            ? 'application/pdf'
+            : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', pdf ? 'inline' : 'attachment');
+        } else {
+          const context = await buildPackageContext(inputs);
+          if (isReview) {
+            requireAccount(token);
+            sendJson(response, 200, packageReview.review(account.id, context, context.templates, sources, body));
+          } else {
+            const snapshot = packageReview.previewSnapshot(inputs.user, sessionDigest(token), body, profile, templates, sources);
+            packageReview.requireReceipts(body, templates, snapshot);
+            const archive = await buildMonthlyPackage(inputs);
+            requireAccount(token);
+            if (!demo) packageReview.record(account.id, context);
+            sendDownload(response, archive, 'application/zip');
+          }
+        }
       } catch (error) {
+        if (error instanceof RequestError) throw error;
         if (error?.status === 400) throw new RequestError(400, error.message);
         throw error;
       }
-      requireAccount(token);
-      sendDownload(response, archive, 'application/zip');
     }
     return true;
   }
@@ -319,7 +366,8 @@ export function createApp({ databasePath = ':memory:', secureCookies = false, tr
     const token = cookieValue(request);
     if ((path === '/api/records' || path.startsWith('/api/records/'))
       && await handleRecords(request, response, path, token)) return;
-    if ((path === '/api/package-profile' || path.startsWith('/api/package-profile/') || path === '/api/packages/generate')
+    if ((path === '/api/package-profile' || path.startsWith('/api/package-profile/') || path === '/api/package-templates'
+      || path.startsWith('/api/packages/'))
       && await handlePackages(request, response, path, token)) return;
 
     if (route === 'GET /api/me') {

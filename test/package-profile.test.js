@@ -73,6 +73,20 @@ async function readZip(response, period) {
   return unzipSync(new Uint8Array(await response.arrayBuffer()));
 }
 
+async function previewDraft(request, account, draft) {
+  const settings = await request(`/api/package-templates?flow=${draft.flow}`, { account });
+  assert.equal(settings.status, 200);
+  const { templates } = await settings.json();
+  const reviewed = templates.filter(({ enabled }) => enabled).map(({ key }) => key);
+  const previewReceipts = Object.fromEntries(await Promise.all(reviewed.map(async (key) => {
+    const response = await request(`/api/packages/documents/${key}/pdf`, { method: 'POST', account, body: draft });
+    assert.equal(response.status, 200);
+    await response.arrayBuffer();
+    return [key, response.headers.get('x-tasta-preview')];
+  })));
+  return { ...draft, reviewed, previewReceipts };
+}
+
 test('contract profiles and source scans are scoped to the current account', async (t) => {
   const { request, register, upload } = await startClient(t);
   const ayu = await register('Ayu', 'asisten_ta');
@@ -127,7 +141,8 @@ test('the ZIP uses the active account scans and reuses contract data the followi
   assert.equal((await upload(ayu, 'spk', 'Ayu-SPK.pdf', spk)).status, 200);
   assert.equal((await upload(adi, 'kak', 'Adi-KAK.pdf', foreignKak)).status, 200);
 
-  const first = await readZip(await request(generatePath, { account: ayu, method: 'POST', body: july }), '2026-07');
+  const firstDraft = await previewDraft(request, ayu, july);
+  const first = await readZip(await request(generatePath, { account: ayu, method: 'POST', body: firstDraft }), '2026-07');
   assert.deepEqual(Buffer.from(first['Lampiran/SPK.pdf']), spk);
   assert.equal(first['Lampiran/KAK.pdf'], undefined);
   assert.match(strFromU8(first['Periksa-sebelum-diajukan.txt']), /KAK/);
@@ -136,7 +151,8 @@ test('the ZIP uses the active account scans and reuses contract data the followi
 
   assert.equal((await upload(ayu, 'kak', 'Ayu-KAK.pdf', kak)).status, 200);
   const august = { ...july, month: '2026-08', periodStart: '2026-08-01', periodEnd: '2026-08-31', documentDate: '2026-09-01' };
-  const second = await readZip(await request(generatePath, { account: ayu, method: 'POST', body: august }), '2026-08');
+  const secondDraft = await previewDraft(request, ayu, august);
+  const second = await readZip(await request(generatePath, { account: ayu, method: 'POST', body: secondDraft }), '2026-08');
   assert.deepEqual(Buffer.from(second['Lampiran/SPK.pdf']), spk);
   assert.deepEqual(Buffer.from(second['Lampiran/KAK.pdf']), kak);
   const workbook = unzipSync(second['Excel/Pemberkasan-LS.xlsx']);

@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Archive as ArchiveIcon, CalendarDays, ChevronRight, FileText, LogOut, Menu, Settings, UserRound, X } from 'lucide-react';
+import { Archive as ArchiveIcon, CalendarDays, ChevronRight, FileText, Files, LogOut, Menu, Settings, UserRound, X } from 'lucide-react';
 import Archive from './Archive.jsx';
 import PackageGenerator from './PackageGenerator.jsx';
+import PackageTemplates from './PackageTemplates.jsx';
 import './styles.css';
 import './dashboard.css';
 
@@ -12,9 +13,10 @@ const roles = {
 };
 
 const workspaceModules = {
-  generator: { label: 'Paket Bulanan', icon: CalendarDays, description: 'Siapkan dokumen penggajian Word dan Excel untuk alur LS atau UP.' },
+  generator: { label: 'Paket Bulanan', icon: CalendarDays, description: 'Tinjau berkas untuk alur LS atau UP sebelum mengunduh paket.' },
   archive: { label: 'Arsip Dokumen', icon: ArchiveIcon, description: 'Cari dan kelola nomor, lampiran, dan status dokumen menurut bulan.' },
   contract: { label: 'Data Kontrak', icon: FileText, description: 'Simpan data yang dipakai kembali dan kelola salinan pindai SPK serta KAK.' },
+  templates: { label: 'Template Berkas', icon: Files, description: 'Atur berkas aktif, judul, ukuran kertas, dan teks pembuka per alur.' },
   account: { label: 'Pengaturan Akun', icon: Settings, description: 'Kelola kode yang dipakai pada nomor dokumen terbitan sendiri.' },
 };
 
@@ -99,7 +101,7 @@ function Auth({ onAuthenticated }) {
     setBusy(true);
     setError('');
     try {
-      onAuthenticated(await apiRequest(`/api/${mode}`, { method: 'POST', data: payload }));
+      onAuthenticated(await apiRequest(`/api/${mode}`, { method: 'POST', data: payload }), mode);
     } catch (requestError) {
       setError(requestError.message);
     } finally {
@@ -158,9 +160,12 @@ function Auth({ onAuthenticated }) {
   );
 }
 
-function Workspace({ user, onUserChange, onSignedOut }) {
-  const [view, setView] = useState('generator');
+function Workspace({ user, onUserChange, onSignedOut, onboarding }) {
+  const [view, setView] = useState(onboarding ? 'contract' : 'generator');
   const [archiveOpened, setArchiveOpened] = useState(false);
+  const [templatesOpened, setTemplatesOpened] = useState(false);
+  const [templateRevision, setTemplateRevision] = useState(0);
+  const [showOnboarding, setShowOnboarding] = useState(onboarding);
   const [menuOpen, setMenuOpen] = useState(false);
   const heading = useRef(null);
   const menuToggle = useRef(null);
@@ -171,6 +176,7 @@ function Workspace({ user, onUserChange, onSignedOut }) {
 
   function navigate(nextView) {
     if (nextView === 'archive') setArchiveOpened(true);
+    if (nextView === 'templates') setTemplatesOpened(true);
     setView(nextView);
     setMenuOpen(false);
     window.requestAnimationFrame(() => heading.current?.focus());
@@ -181,7 +187,7 @@ function Workspace({ user, onUserChange, onSignedOut }) {
       onUserChange(null);
       return true;
     }
-    if (error.status === 409) {
+    if (error.status === 409 && error.message.startsWith('Akun aktif berubah.')) {
       apiRequest('/api/me').then(onUserChange, () => onUserChange(null));
       return true;
     }
@@ -277,8 +283,9 @@ function Workspace({ user, onUserChange, onSignedOut }) {
           {feedback && (view === 'account' || feedback.type === 'error') && (
             <p className={`feedback dashboard-feedback ${feedback.type}`} role={feedback.type === 'error' ? 'alert' : 'status'}>{feedback.message}</p>
           )}
-          <div hidden={view !== 'generator' && view !== 'contract'}><PackageGenerator accountId={user.id} numberCode={user.numberCode} onSessionError={recoverSession} view={view} onOpenContract={() => navigate('contract')} /></div>
+          <div hidden={view !== 'generator' && view !== 'contract'}><PackageGenerator accountId={user.id} numberCode={user.numberCode} onSessionError={recoverSession} view={view} templateRevision={templateRevision} onboarding={showOnboarding} onOpenContract={() => navigate('contract')} onContinue={() => { setShowOnboarding(false); navigate('generator'); }} /></div>
           {archiveOpened && <div hidden={view !== 'archive'}><Archive accountId={user.id} onSessionError={recoverSession} /></div>}
+          {templatesOpened && <div hidden={view !== 'templates'}><PackageTemplates accountId={user.id} onSessionError={recoverSession} onSaved={() => setTemplateRevision((value) => value + 1)} /></div>}
           {view === 'account' && <div className="dashboard-account">
             <section className="sheet profile-sheet" aria-labelledby="profile-title">
               <header className="sheet-header"><UserRound size={18} aria-hidden="true" /><h2 id="profile-title">Profil saya</h2></header>
@@ -291,7 +298,7 @@ function Workspace({ user, onUserChange, onSignedOut }) {
                 <label className="field">Kode nomor dokumen
                   <input className="code-input" name="numberCode" value={numberCode} onChange={(event) => { setNumberCode(event.target.value); setFeedback(null); }} aria-describedby="code-hint" autoCapitalize="characters" autoComplete="off" spellCheck={false} required />
                 </label>
-                <p className="field-hint" id="code-hint">Tasta memakai kode ini saat menyusun nomor seri P1 dan BM. Kode awalnya <code>TOP</code>.</p>
+                <p className="field-hint" id="code-hint">Tasta memakai kode ini untuk menyusun nomor surat penyerahan dan kwitansi. Kode awalnya <code>TOP</code>.</p>
                 <button className="button button-primary save" type="submit" disabled={Boolean(pending) || !numberCode.trim() || numberCode.trim() === user.numberCode}>
                   {pending === 'save' ? 'Menyimpan…' : 'Simpan kode'}
                 </button>
@@ -306,6 +313,7 @@ function Workspace({ user, onUserChange, onSignedOut }) {
 
 function App() {
   const [user, setUser] = useState(null);
+  const [onboardingAccount, setOnboardingAccount] = useState(null);
   const [sessionStatus, setSessionStatus] = useState('loading');
   const [attempt, setAttempt] = useState(0);
   const sessionCheck = useRef(null);
@@ -361,7 +369,7 @@ function App() {
     );
   }
 
-  return user ? <Workspace key={user.id} user={user} onUserChange={setUser} onSignedOut={() => changeSession(null)} /> : <Auth onAuthenticated={changeSession} />;
+  return user ? <Workspace key={user.id} user={user} onUserChange={setUser} onboarding={onboardingAccount === user.id} onSignedOut={() => { setOnboardingAccount(null); changeSession(null); }} /> : <Auth onAuthenticated={(authenticatedUser, mode) => { setOnboardingAccount(mode === 'register' ? authenticatedUser.id : null); changeSession(authenticatedUser); }} />;
 }
 
 createRoot(document.getElementById('root')).render(<App />);

@@ -20,7 +20,11 @@ export async function archiveRequest(accountId, path, { method = 'GET', data, si
   if (response.ok && download) {
     const disposition = response.headers.get('content-disposition');
     const encodedName = /filename\*=UTF-8''([^;]+)/i.exec(disposition ?? '')?.[1];
-    return { blob: await response.blob(), name: encodedName ? decodeURIComponent(encodedName) : null };
+    return {
+      blob: await response.blob(),
+      name: encodedName ? decodeURIComponent(encodedName) : null,
+      previewReceipt: response.headers.get('x-tasta-preview'),
+    };
   }
   const result = await response.json().catch(() => null);
   if (!response.ok || !result) {

@@ -15,8 +15,11 @@
   },
   "dependencies": {
     "docx": "^9.16.2",
+    "fast-xml-parser": "^5.12.1",
     "fflate": "^0.8.4",
+    "fontkit": "^3.0.0",
     "lucide-react": "^1.91.0",
+    "pdfkit": "^0.21.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },

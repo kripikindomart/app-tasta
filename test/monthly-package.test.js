@@ -30,6 +30,7 @@ test('monthly ZIP contains generated Word, editable Excel, and the account sourc
   assert.match(table, /5 Agustus 2026/);
   const word = (name) => strFromU8(unzipSync(files['Word/' + name])['word/document.xml']);
   assert.match(word('09-Surat-Penyerahan.docx'), /001\/P1\/KODE-A\/VIII\/2026/);
+  assert.match(word('09-Surat-Penyerahan.docx'), /Pekerja Fiktif/);
   assert.match(word('11-BA-Serah-Terima.docx'), /001\/P1\/KODE-A\/VIII\/2026/);
   assert.match(word('12-ND-Laporan-PPK-KPA.docx'), /0003\/ND/);
   assert.match(word('12-ND-Laporan-PPK-KPA.docx'), /4 Agustus 2026/);
@@ -62,4 +63,53 @@ test('UP uses SPBy and the PPK–KPA handover, while later months keep existing 
   assert.match(handover, /31\/BAPP/);
   assert.match(handover, /15 Agustus 2026/);
   await assert.rejects(async () => buildMonthlyPackage({ ...basic, request: { ...basic.request, periodEnd: '2026-06-30' } }), { status: 400 });
+});
+
+test('the TOP simulation uses July series and never archives real account scans', async () => {
+  const { buildMonthlyPackage, buildPackageContext } = await import('../server/monthly-package.js');
+  const scan = Buffer.from('%PDF-1.4\nactual-account-scan-never-in-demo\n');
+  const request = {
+    month: '2026-07', flow: 'UP', periodStart: '2026-06-28', periodEnd: '2026-07-27',
+    documentDate: '2026-07-27', demo: true,
+    sequences: { surat_penyerahan: '007', kwitansi: '008' },
+  };
+  const context = buildPackageContext({ ...basic, request });
+  assert.equal(context.profile.name, 'Personel Simulasi');
+  assert.equal(context.numberCode, 'TOP');
+  assert.equal(context.numbers.surat_penyerahan, '007/SPPK/TOP/VII/2026');
+  assert.equal(context.numbers.kwitansi, '008/KW/TOP/VII/2026');
+  const result = await buildMonthlyPackage({ ...basic, request, sources: { spk: { name: 'shared.pdf', content: scan } } });
+  const files = unzipSync(result.content);
+  assert.ok(!files['Lampiran/SPK.pdf']);
+  const word = strFromU8(unzipSync(files['Word/09-Surat-Penyerahan.docx'])['word/document.xml']);
+  assert.match(word, /007\/SPPK\/TOP\/VII\/2026/);
+  assert.doesNotMatch(word, /Pekerja Fiktif/);
+});
+
+test('template settings apply to isolated Word and preview PDF, with profile data merged into Resume', async () => {
+  const { buildPackageDocument, buildPackageContext } = await import('../server/monthly-package.js');
+  const profile = { ...basic.profile, bankName: 'Bank Simulasi', contractValue: 'Rp 123.000', budgetAccount: '0002-AKUN' };
+  const request = {
+    ...basic.request, paper: 'Letter',
+    numbers: { ...basic.request.numbers, surat_penyerahan: '001/SPPK/KODE-B/VI/2025', invoice: '003/INV/VII/2026' },
+  };
+  const templates = [
+    { key: 'resume_kontrak', enabled: true, title: 'Resume pekerjaan pilihan', openingText: 'Paragraf sesuai format unit.', paper: 'F4' },
+    { key: 'surat_penyerahan', enabled: true, numberSeries: 'SPPK' },
+  ];
+  const options = { ...basic, profile, request, templates };
+  const context = buildPackageContext(options);
+  assert.equal(context.numberChecks.surat_penyerahan.length, 2);
+  assert.match(context.numberChecks.invoice[0], /Bulan Romawi/);
+  const docx = await buildPackageDocument({ ...options, key: 'resume_kontrak', format: 'docx' });
+  const word = strFromU8(unzipSync(docx.content)['word/document.xml']);
+  assert.match(word, /Resume pekerjaan pilihan/);
+  assert.match(word, /Paragraf sesuai format unit/);
+  assert.match(word, /Bank Simulasi/);
+  assert.match(word, /0002-AKUN/);
+  assert.match(word, /w:w="12240"/);
+  assert.match(word, /w:h="18720"/);
+  const pdf = await buildPackageDocument({ ...options, key: 'resume_kontrak', format: 'pdf' });
+  assert.match(pdf.content.toString('latin1'), /^%PDF-/);
+  assert.match(pdf.content.toString('latin1'), /\/MediaBox \[0 0 612 936\]/);
 });

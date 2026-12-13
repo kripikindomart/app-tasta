@@ -36,7 +36,7 @@ export function serveBuiltWeb(dist) {
       'Content-Type': contentType,
       'Content-Length': content.byteLength,
       'Cache-Control': asset ? 'public, max-age=31536000, immutable' : 'no-cache',
-      'Content-Security-Policy': "default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+      'Content-Security-Policy': "default-src 'self'; frame-src blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
       'X-Frame-Options': 'DENY',
